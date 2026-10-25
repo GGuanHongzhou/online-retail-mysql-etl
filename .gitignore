@@ -1,0 +1,12 @@
+# 原始数据文件夹，全部忽略
+raw_data/
+
+# Mac系统隐藏文件
+.DS_Store
+
+# Windows缩略图缓存
+Thumbs.db
+
+# 日志、临时文件
+*.log
+*.tmp
