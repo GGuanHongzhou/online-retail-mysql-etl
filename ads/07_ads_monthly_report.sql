@@ -1,7 +1,7 @@
 -- ============================================================
 -- 文件名称：07_ads_monthly_report.sql
 -- 所属层级：ADS 应用数据层
--- 主要作用：为业务分析和帆软 BI 提供报表数据
+-- 主要作用：为业务分析和 BI 提供报表数据
 --
 -- 数据来源：
 -- DWS 四张主题汇总表
@@ -42,7 +42,7 @@ SELECT
     SUM(sales_quantity) AS sales_quantity,
     SUM(return_quantity) AS return_quantity
 FROM dws_sales_day
-GROUP BY stat_month
+GROUP BY DATE_FORMAT(stat_date, '%Y-%m')
 ORDER BY stat_month;
 
 -- ============================================================
@@ -70,13 +70,15 @@ SELECT
     DATE_FORMAT(invoicedate,'%Y-%m') AS stat_month,
     COUNT(DISTINCT invoiceno) AS total_orders,
     COUNT(DISTINCT CASE 
-        WHEN order_typer = '正常销售' 
+        WHEN order_type = '正常销售' 
         THEN invoiceno
     END) AS sales_orders,
     COUNT(DISTINCT CASE 
-        WHEN order_typer = '退货' 
+        WHEN order_type = '退货' 
         THEN invoiceno
     END) AS return_orders,
+    -- 月度登记客户数
+    -- 同一个客户整个月只计算一次
     COUNT(DISTINCT CASE
         WHEN customer_tag = '登记客户'
          AND customerid IS NOT NULL
@@ -84,7 +86,7 @@ SELECT
         THEN customerid
     END) AS customer_count
 FROM dwd_online_retail
-GROUP BY stat_month
+GROUP BY DATE_FORMAT(invoicedate,'%Y-%m') 
 ORDER BY stat_month ASC;
 
 -- ============================================================
@@ -110,7 +112,7 @@ SELECT
     net_amount,
     customer_count,
     avg_order_value
-FROM dws_countey_sales
+FROM dws_country_sales
 ORDER BY net_amount DESC;
 
 -- ============================================================
