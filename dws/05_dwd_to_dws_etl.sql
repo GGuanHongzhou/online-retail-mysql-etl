@@ -293,11 +293,48 @@ GROUP BY customerid;
 -- 目标表：dws_product_sales
 -- 统计粒度：一个商品编码一行
 -- 
--- MAX(description)：
--- 如果一个商品编码出现多个名称，暂时选取其中一个。
--- 这只是展示字段的兜底处理，不代表名称一定准确。
+-- 商品名称取众数：
+-- 同一个商品编码可能出现多个名称（包含脏名称），
+-- 选取出现次数最多的名称作为展示名称。
+-- 原版 MAX(description) 取的是字典序最大，会取到脏名称，已弃用。
 -- ============================================================
 
+-- 第一步：统计每个商品编码对应的商品名称出现次数
+WITH name_count AS (
+    SELECT
+        stockcode,
+        description,
+        COUNT(*) AS cnt
+    FROM dwd_online_retail
+    WHERE stockcode IS NOT NULL
+      AND TRIM(stockcode) <> ''
+      AND description IS NOT NULL
+      AND TRIM(description) <> ''
+    GROUP BY stockcode, description
+),
+
+-- 第二步：按照出现次数排名，选出每个商品编码最常见的名称
+name_rank AS (
+    SELECT
+        stockcode,
+        description,
+        ROW_NUMBER() OVER (
+            PARTITION BY stockcode
+            ORDER BY cnt DESC, description ASC
+        ) AS rn
+    FROM name_count
+),
+
+-- 第三步：每个商品编码只保留一个商品名称
+mode_name AS (
+    SELECT
+        stockcode,
+        description
+    FROM name_rank
+    WHERE rn = 1
+)
+
+-- 第四步：统计商品销售指标，写入 DWS 商品汇总表
 INSERT INTO dws_product_sales (
     stockcode,
     description,
@@ -310,48 +347,58 @@ INSERT INTO dws_product_sales (
     return_orders
 )
 SELECT
-    stockcode,
-    MAX(description) AS description,
+    d.stockcode,
+    m.description,
+
     SUM(CASE
-        WHEN order_type = '正常销售'
-        THEN quantity
+        WHEN d.order_type = '正常销售'
+        THEN d.quantity
         ELSE 0
     END) AS sales_quantity,
+
     SUM(CASE
-        WHEN order_type = '退货'
-        THEN ABS(quantity)
+        WHEN d.order_type = '退货'
+        THEN ABS(d.quantity)
         ELSE 0
     END) AS return_quantity,
+
     SUM(CASE
-        WHEN order_type = '正常销售'
-        THEN quantity * unitprice
+        WHEN d.order_type = '正常销售'
+        THEN d.quantity * d.unitprice
         ELSE 0
     END) AS sales_amount,
+
     SUM(CASE
-        WHEN order_type = '退货'
-        THEN ABS(quantity * unitprice)
+        WHEN d.order_type = '退货'
+        THEN ABS(d.quantity * d.unitprice)
         ELSE 0
     END) AS return_amount,
+
     SUM(CASE
-        WHEN order_type = '正常销售'
-        THEN quantity * unitprice
-        WHEN order_type = '退货'
-        THEN -ABS(quantity * unitprice)
+        WHEN d.order_type = '正常销售'
+        THEN d.quantity * d.unitprice
+        WHEN d.order_type = '退货'
+        THEN -ABS(d.quantity * d.unitprice)
         ELSE 0
     END) AS net_amount,
-    COUNT(DISTINCT CASE
-        WHEN order_type = '正常销售'
-        THEN invoiceno
-    END) AS sales_orders,
-    COUNT(DISTINCT CASE
-        WHEN order_type = '退货'
-        THEN invoiceno
-    END) AS return_orders
-FROM dwd_online_retail
-WHERE stockcode IS NOT NULL
-    AND TRIM(stockcode) <> ''
-GROUP BY stockcode;
 
+    COUNT(DISTINCT CASE
+        WHEN d.order_type = '正常销售'
+        THEN d.invoiceno
+    END) AS sales_orders,
+
+    COUNT(DISTINCT CASE
+        WHEN d.order_type = '退货'
+        THEN d.invoiceno
+    END) AS return_orders
+
+FROM dwd_online_retail d
+JOIN mode_name m
+    ON d.stockcode = m.stockcode
+
+GROUP BY
+    d.stockcode,
+    m.description;
 
 -- ============================================================
 -- 第八步：国家销售主题表 ETL
