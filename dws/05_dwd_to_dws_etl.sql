@@ -292,12 +292,28 @@ GROUP BY customerid;
 --
 -- 目标表：dws_product_sales
 -- 统计粒度：一个商品编码一行
--- 
+--
 -- 商品名称取众数：
 -- 同一个商品编码可能出现多个名称（包含脏名称），
 -- 选取出现次数最多的名称作为展示名称。
 -- 原版 MAX(description) 取的是字典序最大，会取到脏名称，已弃用。
+--
+-- 注意 MySQL 语法：INSERT 语句的 WITH 必须写在
+-- INSERT INTO 表名 (列清单) 之后、SELECT 之前，
+-- 写在 INSERT 前面会报 1064 语法错误。
 -- ============================================================
+
+INSERT INTO dws_product_sales (
+    stockcode,
+    description,
+    sales_quantity,
+    return_quantity,
+    sales_amount,
+    return_amount,
+    net_amount,
+    sales_orders,
+    return_orders
+)
 
 -- 第一步：统计每个商品编码对应的商品名称出现次数
 WITH name_count AS (
@@ -335,17 +351,6 @@ mode_name AS (
 )
 
 -- 第四步：统计商品销售指标，写入 DWS 商品汇总表
-INSERT INTO dws_product_sales (
-    stockcode,
-    description,
-    sales_quantity,
-    return_quantity,
-    sales_amount,
-    return_amount,
-    net_amount,
-    sales_orders,
-    return_orders
-)
 SELECT
     d.stockcode,
     m.description,
@@ -399,6 +404,7 @@ JOIN mode_name m
 GROUP BY
     d.stockcode,
     m.description;
+
 
 -- ============================================================
 -- 第八步：国家销售主题表 ETL
